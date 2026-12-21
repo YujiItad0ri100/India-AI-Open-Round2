@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dellivery NDR Rescue — Ops Console</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+    header { background: #1e293b; border-bottom: 1px solid #334155; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { font-size: 18px; font-weight: 700; color: #f8fafc; }
+    header a { color: #38bdf8; text-decoration: none; font-size: 14px; font-weight: 600; margin-left: 16px; }
+    .container { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .kpi { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; }
+    .kpi .label { font-size: 12px; color: #94a3b8; margin-bottom: 6px; }
+    .kpi .value { font-size: 24px; font-weight: 700; color: #f8fafc; }
+    .kpi.accent .value { color: #34d399; }
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; align-items: center; }
+    select, input, button { background: #1e293b; color: #f1f5f9; border: 1px solid #475569; border-radius: 6px; padding: 8px 12px; font-size: 13px; }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: #0ea5e9; border-color: #0ea5e9; color: #fff; }
+    button.warn { background: #f59e0b; border-color: #f59e0b; color: #0f172a; }
+    .layout { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+    .panel { background: #1e293b; border: 1px solid #334155; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-height: 520px; }
+    .panel-header { padding: 12px 16px; border-bottom: 1px solid #334155; font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #334155; }
+    tr:hover { background: #263349; cursor: pointer; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .b-active { background: #1d4ed8; color: #dbeafe; }
+    .b-resolved { background: #047857; color: #d1fae5; }
+    .b-handoff { background: #b45309; color: #fef3c7; }
+    .b-opted_out, .b-closed { background: #991b1b; color: #fee2e2; }
+    .msgs { padding: 14px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; max-height: 320px; }
+    .msg { padding: 9px 12px; border-radius: 10px; max-width: 85%; font-size: 13px; line-height: 1.4; }
+    .msg.assistant { background: #334155; align-self: flex-start; }
+    .msg.customer { background: #0369a1; align-self: flex-end; }
+    .msg.ops { background: #065f46; align-self: flex-start; border: 1px solid #10b981; }
+    .msg .meta { font-size: 10px; color: #cbd5e1; margin-top: 4px; opacity: 0.8; }
+    .ops-bar { padding: 10px; border-top: 1px solid #334155; display: flex; gap: 8px; }
+    .ops-bar input { flex: 1; }
+    .timeline { padding: 12px 14px; border-top: 1px solid #334155; max-height: 160px; overflow-y: auto; font-size: 12px; color: #cbd5e1; }
+    .tl-item { padding: 3px 0; border-bottom: 1px dashed #334155; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Dellivery NDR Rescue — Ops Console</h1>
+    <div>
+      <a href="/chat" target="_blank">Open WhatsApp Chat Simulator ↗</a>
+    </div>
+  </header>
+  <div class="container">
+    <div class="kpis" id="kpis"></div>
+    <div class="filters">
+      <input id="search" placeholder="Search AWB, brand, city..." />
+      <select id="fStatus">
+        <option value="">All statuses</option>
+        <option value="active">active</option>
+        <option value="resolved">resolved</option>
+        <option value="handoff">handoff</option>
+        <option value="closed">closed</option>
+        <option value="opted_out">opted_out</option>
+      </select>
+      <select id="fReason">
+        <option value="">All reasons</option>
+        <option value="CUSTOMER_NOT_REACHABLE">CUSTOMER_NOT_REACHABLE</option>
+        <option value="ADDRESS_ISSUE">ADDRESS_ISSUE</option>
+        <option value="FUTURE_DELIVERY_REQUESTED">FUTURE_DELIVERY_REQUESTED</option>
+        <option value="CUSTOMER_REFUSED">CUSTOMER_REFUSED</option>
+        <option value="COD_NOT_READY">COD_NOT_READY</option>
+      </select>
+      <select id="fLang">
+        <option value="">All languages</option>
+        <option value="en">English</option>
+        <option value="hinglish">Hinglish</option>
+        <option value="hi">Hindi</option>
+        <option value="ta">Tamil</option>
+      </select>
+      <button onclick="refresh()">Refresh</button>
+      <button class="primary" onclick="pollTMS()">Poll TMS</button>
+      <span id="pollStatus" style="font-size:12px;color:#34d399;"></span>
+    </div>
+
+    <div class="layout">
+      <div class="panel">
+        <div class="panel-header"><span>NDR Conversations</span><span id="convCount">0</span></div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Lang</th><th>Status</th><th>Outcome</th></tr>
+            </thead>
+            <tbody id="convRows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <span id="detailTitle">Select a conversation</span>
+          <div style="display:flex; gap:6px;">
+            <button id="reminderBtn" onclick="sendReminder()" style="display:none;">Send Reminder</button>
+            <button id="takeoverBtn" class="warn" onclick="toggleTakeover()" style="display:none;">Take Over</button>
+          </div>
+        </div>
+        <div class="msgs" id="msgList"></div>
+        <div class="ops-bar" id="opsBar" style="display:none;">
+          <input id="opsInput" placeholder="Reply as Ops agent..." onkeydown="if(event.key==='Enter')sendOpsReply()" />
+          <button class="primary" onclick="sendOpsReply()">Send</button>
+        </div>
+        <div class="timeline" id="timeline"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let selectedId = null;
+    let selectedTakeover = false;
+
+    async function loadMetrics() {
+      const m = await fetch('/api/metrics').then(r => r.json());
+      document.getElementById('kpis').innerHTML = `
+        <div class="kpi"><div class="label">Contacted</div><div class="value">${m.contacted}</div></div>
+        <div class="kpi"><div class="label">Resolved</div><div class="value">${m.resolved}</div></div>
+        <div class="kpi accent"><div class="label">Rescued</div><div class="value">${m.rescued} (${m.rescued_pct}%)</div></div>
+        <div class="kpi"><div class="label">RTO</div><div class="value">${m.rto}</div></div>
+        <div class="kpi"><div class="label">Median TTR</div><div class="value">${m.median_time_to_resolve_sec}s</div></div>
+        <div class="kpi accent"><div class="label">Cost / Rescued</div><div class="value">₹${m.cost_per_rescued_inr}</div></div>
+      `;
+    }
+
+    async function loadConversations() {
+      const q = new URLSearchParams();
+      const s = document.getElementById('fStatus').value;
+      const r = document.getElementById('fReason').value;
+      const l = document.getElementById('fLang').value;
+      const sr = document.getElementById('search').value.trim();
+      if (s) q.set('status', s);
+      if (r) q.set('reason_code', r);
+      if (l) q.set('language', l);
+      if (sr) q.set('search', sr);
+      const rows = await fetch('/api/conversations?' + q.toString()).then(res => res.json());
+      document.getElementById('convCount').textContent = rows.length;
+      document.getElementById('convRows').innerHTML = rows.map(c => `
+        <tr onclick="openConv('${c.id}')">
+          <td>${c.awb}</td>
+          <td>${c.brand || '-'}</td>
+          <td>${c.reason_code}</td>
+          <td>${c.language}</td>
+          <td><span class="badge b-${c.status}">${c.status}</span></td>
+          <td>${c.outcome || '-'}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function openConv(id) {
+      selectedId = id;
+      const data = await fetch('/api/conversations/' + id).then(r => r.json());
+      const c = data.conversation;
+      selectedTakeover = c.human_takeover;
+      document.getElementById('detailTitle').textContent = `${c.awb} (${c.brand}) • ${c.status}`;
+      document.getElementById('takeoverBtn').style.display = 'inline-block';
+      document.getElementById('takeoverBtn').textContent = selectedTakeover ? 'Resume AI' : 'Take Over';
+      document.getElementById('reminderBtn').style.display = 'inline-block';
+      document.getElementById('opsBar').style.display = 'flex';
+      document.getElementById('msgList').innerHTML = data.messages.map(m => `
+        <div class="msg ${m.role}">
+          <div>${m.text}</div>
+          <div class="meta">${m.role} • ${new Date(m.created_at).toLocaleTimeString()}</div>
+        </div>
+      `).join('');
+      document.getElementById('timeline').innerHTML = '<strong>Shipment Timeline</strong>' + data.timeline.map(t => `
+        <div class="tl-item">${new Date(t.created_at).toLocaleTimeString()} — <b>${t.event_type}</b> ${JSON.stringify(t.detail)}</div>
+      `).join('');
+    }
+
+    async function toggleTakeover() {
+      if (!selectedId) return;
+      await fetch(`/api/conversations/${selectedId}/takeover`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({enabled: !selectedTakeover})
+      });
+      await openConv(selectedId);
+      await loadConversations();
+    }
+
+    async function sendOpsReply() {
+      const inp = document.getElementById('opsInput');
+      if (!selectedId || !inp.value.trim()) return;
+      await fetch(`/api/conversations/${selectedId}/ops-reply`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({text: inp.value.trim()})
+      });
+      inp.value = '';
+      await openConv(selectedId);
+    }
+
+    async function sendReminder() {
+      if (!selectedId) return;
+      await fetch(`/api/conversations/${selectedId}/reminder`, {method: 'POST'});
+      await openConv(selectedId);
+      await loadConversations();
+    }
+
+    async function pollTMS() {
+      const el = document.getElementById('pollStatus');
+      el.textContent = 'Polling...';
+      try {
+        const res = await fetch('/api/ops/poll-ndr', {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({max_pages: 1})});
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Poll failed');
+        el.textContent = `Fetched ${data.fetched}, added ${data.created}`;
+        refresh();
+      } catch (e) {
+        el.textContent = e.message;
+      }
+    }
+
+    function refresh() { loadMetrics(); loadConversations(); if (selectedId) openConv(selectedId); }
+    ['fStatus','fReason','fLang','search'].forEach(id => document.getElementById(id).addEventListener('change', loadConversations));
+    refresh();
+  </script>
+</body>
+</html>
