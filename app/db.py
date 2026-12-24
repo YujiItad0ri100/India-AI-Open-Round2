@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -24,8 +25,8 @@ def _get_db_path() -> str:
     """
     configured = get_settings().sqlite_path
     is_vercel = bool(
-        __import__("os").environ.get("VERCEL")
-        or __import__("os").environ.get("AWS_LAMBDA_FUNCTION_NAME")
+        os.environ.get("VERCEL")
+        or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
     )
 
     if is_vercel and not Path(configured).is_absolute():
