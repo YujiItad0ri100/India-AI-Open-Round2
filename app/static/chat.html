@@ -62,30 +62,67 @@
       chat.appendChild(div);
       chat.scrollTop = chat.scrollHeight;
     }
-    async function startChat() {
-      document.getElementById('chat').innerHTML = '';
-      const res = await fetch('/api/conversations', {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          reason_code: document.getElementById('reason').value,
-          language: document.getElementById('lang').value
-        })
-      }).then(r => r.json());
-      convId = res.conversation_id;
-      (res.messages || []).forEach(m => addBubble('assistant', m.text));
+    async function requestJson(url, options = {}) {
+      const response = await fetch(url, options);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.detail || `Request failed (${response.status})`);
+      }
+      return payload;
     }
+
+    async function startChat() {
+      const chat = document.getElementById('chat');
+      const startButton = document.querySelector('button.start');
+      startButton.disabled = true;
+      chat.innerHTML = '';
+      convId = null;
+      addBubble('assistant', 'Starting a new demo conversation…');
+
+      try {
+        const res = await requestJson('/api/conversations', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            reason_code: document.getElementById('reason').value,
+            language: document.getElementById('lang').value
+          })
+        });
+        convId = res.conversation_id;
+        chat.innerHTML = '';
+        (res.messages || []).forEach(m => addBubble('assistant', m.text));
+        if (!convId) throw new Error('The server did not return a conversation ID.');
+      } catch (error) {
+        chat.innerHTML = '';
+        addBubble('ops', `Could not start chat: ${error.message}`);
+      } finally {
+        startButton.disabled = false;
+      }
+    }
+
     async function sendMsg() {
       const inp = document.getElementById('msg');
       const text = inp.value.trim();
       if (!convId || !text) return;
-      addBubble('customer', text);
-      inp.value = '';
-      const res = await fetch(`/api/conversations/${convId}/messages`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({text})
-      }).then(r => r.json());
-      (res.messages || []).forEach(m => addBubble('assistant', m.text));
+
+      inp.disabled = true;
+      try {
+        const res = await requestJson(`/api/conversations/${convId}/messages`, {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({text})
+        });
+        addBubble('customer', text);
+        inp.value = '';
+        (res.messages || []).forEach(m => addBubble('assistant', m.text));
+      } catch (error) {
+        addBubble('ops', `Message failed: ${error.message}`);
+      } finally {
+        inp.disabled = false;
+        inp.focus();
+      }
     }
+
     startChat();
   </script>
 </body>
