@@ -42,7 +42,11 @@ def get_conn():
     with _lock:
         conn = sqlite3.connect(_get_db_path(), check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
+        # WAL requires companion files in the database directory. Vercel's
+        # /tmp is writable, but a per-instance SQLite database is ephemeral.
+        # Keep WAL for local files; avoid it for serverless /tmp storage.
+        if not _get_db_path().startswith("/tmp/"):
+            conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA foreign_keys=ON;")
         try:
             yield conn
