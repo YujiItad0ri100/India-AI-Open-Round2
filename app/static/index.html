@@ -82,6 +82,7 @@
       <button onclick="refresh()">Refresh</button>
       <button class="primary" onclick="pollTMS()">Poll TMS</button>
       <span id="pollStatus" style="font-size:12px;color:#34d399;"></span>
+      <span id="appStatus" role="status" aria-live="polite" style="font-size:12px;" hidden></span>
     </div>
 
     <div class="layout">
@@ -119,8 +120,25 @@
     let selectedId = null;
     let selectedTakeover = false;
 
+    async function fetchJson(url, options = {}) {
+      const response = await fetch(url, options);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.detail || `Request failed (${response.status})`);
+      }
+      return payload;
+    }
+
+    function showStatus(message, isError = false) {
+      const el = document.getElementById('appStatus');
+      if (!el) return;
+      el.textContent = message;
+      el.style.color = isError ? '#fca5a5' : '#34d399';
+      el.hidden = !message;
+    }
+
     async function loadMetrics() {
-      const m = await fetch('/api/metrics').then(r => r.json());
+      const m = await fetchJson('/api/metrics');
       document.getElementById('kpis').innerHTML = `
         <div class="kpi"><div class="label">Contacted</div><div class="value">${m.contacted}</div></div>
         <div class="kpi"><div class="label">Resolved</div><div class="value">${m.resolved}</div></div>
@@ -141,7 +159,7 @@
       if (r) q.set('reason_code', r);
       if (l) q.set('language', l);
       if (sr) q.set('search', sr);
-      const rows = await fetch('/api/conversations?' + q.toString()).then(res => res.json());
+      const rows = await fetchJson('/api/conversations?' + q.toString());
       document.getElementById('convCount').textContent = rows.length;
       document.getElementById('convRows').innerHTML = rows.map(c => `
         <tr onclick="openConv('${c.id}')">
@@ -157,7 +175,7 @@
 
     async function openConv(id) {
       selectedId = id;
-      const data = await fetch('/api/conversations/' + id).then(r => r.json());
+      const data = await fetchJson('/api/conversations/' + encodeURIComponent(id));
       const c = data.conversation;
       selectedTakeover = c.human_takeover;
       document.getElementById('detailTitle').textContent = `${c.awb} (${c.brand}) • ${c.status}`;
@@ -178,7 +196,7 @@
 
     async function toggleTakeover() {
       if (!selectedId) return;
-      await fetch(`/api/conversations/${selectedId}/takeover`, {
+      await fetchJson(`/api/conversations/${encodeURIComponent(selectedId)}/takeover`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({enabled: !selectedTakeover})
       });
@@ -189,7 +207,7 @@
     async function sendOpsReply() {
       const inp = document.getElementById('opsInput');
       if (!selectedId || !inp.value.trim()) return;
-      await fetch(`/api/conversations/${selectedId}/ops-reply`, {
+      await fetchJson(`/api/conversations/${encodeURIComponent(selectedId)}/ops-reply`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({text: inp.value.trim()})
       });
@@ -199,7 +217,7 @@
 
     async function sendReminder() {
       if (!selectedId) return;
-      await fetch(`/api/conversations/${selectedId}/reminder`, {method: 'POST'});
+      await fetchJson(`/api/conversations/${encodeURIComponent(selectedId)}/reminder`, {method: 'POST'});
       await openConv(selectedId);
       await loadConversations();
     }
@@ -209,7 +227,7 @@
       el.textContent = 'Polling...';
       try {
         const res = await fetch('/api/ops/poll-ndr', {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({max_pages: 1})});
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || 'Poll failed');
         el.textContent = `Fetched ${data.fetched}, added ${data.created}`;
         refresh();
@@ -218,8 +236,22 @@
       }
     }
 
-    function refresh() { loadMetrics(); loadConversations(); if (selectedId) openConv(selectedId); }
-    ['fStatus','fReason','fLang','search'].forEach(id => document.getElementById(id).addEventListener('change', loadConversations));
+    async function refresh() {
+      showStatus('Loading dashboard…');
+      try {
+        await Promise.all([loadMetrics(), loadConversations()]);
+        if (selectedId) await openConv(selectedId);
+        showStatus('');
+      } catch (error) {
+        showStatus(`Dashboard request failed: ${error.message}`, true);
+      }
+    }
+
+    ['fStatus','fReason','fLang','search'].forEach(id =>
+      document.getElementById(id).addEventListener('change', () => {
+        loadConversations().catch(error => showStatus(error.message, true));
+      })
+    );
     refresh();
   </script>
 </body>
