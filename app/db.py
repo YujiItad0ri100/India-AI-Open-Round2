@@ -27,6 +27,7 @@ def _get_db_path() -> str:
     is_vercel = bool(
         os.environ.get("VERCEL")
         or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+        or os.environ.get("VERCEL_ENV")
     )
 
     if is_vercel and not Path(configured).is_absolute():
